@@ -11,10 +11,65 @@ Page {
     readonly property bool on: adapter !== null && adapter.enabled
     readonly property var devices: on ? adapter.devices.values : []
     readonly property var known: order(devices.filter(device => device.paired || device.connected))
-    readonly property var others: order(devices.filter(device => !device.paired && !device.connected && device.deviceName !== ""))
+    readonly property var others: order(devices.filter(device => {
+        if (device.paired || device.connected) return false;
+        if (!showUnnamed && device.deviceName === "") return false;
+        if (on && adapter.discovering && seenMacs.length > 0) {
+            return seenMacs.indexOf(String(device.address || "").toLowerCase()) >= 0;
+        }
+        return true;
+    }))
+    readonly property bool hasConnected: known.some(device => device.connected)
+    property bool showUnnamed: false
+    property var audioInfo: ({})
+    property var seenMacs: []
+    property var audioJob: null
+    property var seenJob: null
     property string pairing: ""
 
     title: "Bluetooth"
+
+    function refreshAudio() {
+        if (!plugin || !on || !hasConnected || audioJob) return;
+        let buffer = "";
+        const current = plugin.run(["bash", plugin.path + "/bt_audio.sh"], {
+            "onLine": line => { buffer += line; },
+            "onExit": () => {
+                if (root.audioJob !== current) return;
+                root.audioJob = null;
+                try {
+                    const parsed = JSON.parse(buffer.trim() || "{}");
+                    if (parsed && typeof parsed === "object") root.audioInfo = parsed;
+                } catch (e) {}
+            }
+        });
+        audioJob = current;
+    }
+
+    function refreshSeen() {
+        if (!plugin || !on || !adapter.discovering || seenJob) return;
+        let buffer = "";
+        const current = plugin.run(["bash", plugin.path + "/bt_seen.sh"], {
+            "onLine": line => { buffer += line; },
+            "onExit": () => {
+                if (root.seenJob !== current) return;
+                root.seenJob = null;
+                try {
+                    const parsed = JSON.parse(buffer.trim() || "[]");
+                    if (Array.isArray(parsed)) root.seenMacs = parsed;
+                } catch (e) {}
+            }
+        });
+        seenJob = current;
+    }
+
+    function audioLabel(address) {
+        const entry = audioInfo[String(address || "").toLowerCase()];
+        if (!entry) return "";
+        const prof = entry.profile === "a2dp" ? "A2DP" : (entry.profile === "hfp" ? "HFP" : "");
+        const codec = entry.codec ? String(entry.codec) : "";
+        return [prof, codec].filter(part => part !== "").join(" · ");
+    }
 
     function order(list) {
         return list.sort((a, b) => b.connected - a.connected || a.name.localeCompare(b.name));
@@ -30,11 +85,52 @@ Page {
         return found ? icons[found] : "󰂯";
     }
 
-    onOnChanged: scan(true)
-    Component.onCompleted: scan(true)
-    Component.onDestruction: scan(false)
+    onOnChanged: {
+        scan(true);
+        if (!on) {
+            audioInfo = ({});
+            seenMacs = [];
+        } else {
+            refreshAudio();
+            refreshSeen();
+        }
+    }
+    onHasConnectedChanged: {
+        if (hasConnected) refreshAudio();
+        else audioInfo = ({});
+    }
+    Component.onCompleted: {
+        scan(true);
+        refreshAudio();
+        refreshSeen();
+    }
+    Component.onDestruction: {
+        scan(false);
+        if (audioJob) audioJob.stop();
+        if (seenJob) seenJob.stop();
+    }
+
+    Timer {
+        interval: 3000
+        repeat: true
+        running: root.on && root.hasConnected
+        onTriggered: root.refreshAudio()
+    }
+
+    Timer {
+        interval: 3000
+        repeat: true
+        running: root.on && root.adapter.discovering
+        onTriggered: root.refreshSeen()
+    }
 
     actions: [
+        PluginButton {
+            visible: root.on
+            icon: root.showUnnamed ? "󰈈" : "󰈉"
+            text: root.showUnnamed ? root.plugin.t("hide_unnamed", "Hide unnamed") : root.plugin.t("show_unnamed", "Show unnamed")
+            onClicked: root.showUnnamed = !root.showUnnamed
+        },
         ScanButton {
             plugin: root.plugin
             visible: root.on
@@ -68,7 +164,11 @@ Page {
             if (modelData.pairing) return plugin.t("pairing", "Pairing…");
             if (modelData.state === BluetoothDeviceState.Connecting) return plugin.t("connecting", "Connecting…");
             if (!modelData.connected) return paired ? "" : modelData.address;
-            return [plugin.t("connected", "Connected"), modelData.batteryAvailable ? plugin.t("battery", "Battery {number}%").replace("{number}", Math.round(modelData.battery * 100)) : ""].filter(part => part !== "").join(" · ");
+            return [
+                plugin.t("connected", "Connected"),
+                root.audioLabel(modelData.address),
+                modelData.batteryAvailable ? plugin.t("battery", "Battery {number}%").replace("{number}", Math.round(modelData.battery * 100)) : ""
+            ].filter(part => part !== "").join(" · ");
         }
         onClicked: {
             if (modelData.pairing) modelData.cancelPair();

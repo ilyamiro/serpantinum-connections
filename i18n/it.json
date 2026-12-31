@@ -199,6 +199,8 @@
   "security": "Sicurezza",
   "server": "Server",
   "share": "Condividi",
+  "show_unnamed": "Mostra senza nome",
+  "hide_unnamed": "Nascondi senza nome",
   "short_password": "La password deve avere almeno 8 caratteri",
   "sign_in": "Accesso",
   "signal": "Segnale",

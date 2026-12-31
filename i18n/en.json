@@ -199,6 +199,8 @@
   "security": "Security",
   "server": "Server",
   "share": "Share",
+  "show_unnamed": "Show unnamed",
+  "hide_unnamed": "Hide unnamed",
   "short_password": "The password needs at least 8 characters",
   "sign_in": "Sign-in",
   "signal": "Signal",

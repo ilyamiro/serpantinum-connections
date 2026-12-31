@@ -13,7 +13,7 @@
   "icon": "󰛳",
   "i18n": "i18n",
   "permissions": ["network", "exec"],
-  "programs": ["python3", { "name": "wl-copy", "optional": true }],
+  "programs": ["python3", "bash", { "name": "wl-copy", "optional": true }, { "name": "pactl", "optional": true }, { "name": "busctl", "optional": true }],
   "main": "Main.qml",
   "contributes": {
     "launcher": [
